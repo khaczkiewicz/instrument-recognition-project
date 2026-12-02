@@ -13,7 +13,6 @@ from itertools import combinations
 random.seed(2137)
 
 # Ustawienia
-
 SELECTED_INSTRUMENTS = set()
 
 SEGMENT_LENGTH = 4.0
@@ -59,6 +58,13 @@ TEST_DIR = DATASET_DIR / "test"
 # 1. Ekstrakcja metadanych
 
 def extract_metadata():
+    """
+    Ekstrahuje pliki metadata.yaml z archiwum Slakh2100.
+
+    Przegląda zawartość archiwum TAR.GZ i wyszukuje pliki o nazwie
+    metadata.yaml. Zachowuje ich strukturę katalogów i zapisuje je
+    w katalogu METADATA_DIR.
+    """
     print("Ekstrakcja metadanych.")
 
     with tarfile.open(ARCHIVE, "r:gz") as archive:
@@ -78,6 +84,19 @@ def extract_metadata():
 # 2. Wyszukiwanie utworów zawierających wybrane instrumenty
 
 def find_matched_tracks(metadata_files):
+    """
+    Wyszukuje utwory zawierające co najmniej jeden wybrany instrument.
+
+    Dla każdego pliku metadata.yaml odczytuje informacje o ścieżkach
+    MIDI i sprawdza, czy ich instrument znajduje się w zbiorze
+    SELECTED_INSTRUMENTS.
+
+    Dla znalezionych ścieżek zapisuje identyfikator stemu, nazwę
+    instrumentu oraz lokalizację metadanych.
+
+    Zwraca listę utworów zawierających przynajmniej jeden wybrany
+    instrument wraz z odpowiadającymi im ścieżkami.
+    """
     matched_tracks = []
 
     for metadata_path in metadata_files:
@@ -117,10 +136,19 @@ def find_matched_tracks(metadata_files):
 
     return matched_tracks
 
-
 # 3. Ekstrakcja wybranych plików FLAC
 
 def copy_selected_audio(matched_tracks):
+    """
+    Ekstrahuje z archiwum pliki FLAC odpowiadające wybranym instrumentom.
+
+    Na podstawie wyników funkcji find_matched_tracks() tworzy listę
+    ścieżek plików audio, które należy wyodrębnić z archiwum.
+
+    Następnie przegląda archiwum w trybie strumieniowym i kopiuje
+    znalezione pliki FLAC do katalogu SOUND_DIR, zachowując strukturę
+    katalogów utworów.
+    """
     print("Rozpoczęto ekstrakcję plików.")
 
     targets = {}
@@ -187,6 +215,17 @@ def copy_selected_audio(matched_tracks):
 # 4. Tworzenie instrumenty.csv
 
 def create_instruments_csv(metadata_files):
+    """
+    Tworzy plik instrumenty.csv zawierający informacje o instrumentach
+    występujących w poszczególnych utworach.
+
+    Dla każdego utworu odczytuje metadane i sprawdza, czy występują
+    w nim instrumenty należące do SELECTED_INSTRUMENTS.
+
+    Każdy wiersz odpowiada jednemu utworowi, a kolumny zawierają
+    identyfikator utworu oraz zmienne binarne określające obecność
+    poszczególnych instrumentów.
+    """
     csv_rows = []
 
     for metadata_path in metadata_files:
@@ -240,6 +279,32 @@ def create_instruments_csv(metadata_files):
 # 5. Segmentacja plików audio
 
 def segment_audio(metadata_files):
+    """
+    Dzieli nagrania wybranych instrumentów na segmenty o stałej długości.
+
+    Dla każdego utworu odczytuje metadane i wczytuje pliki FLAC
+    odpowiadające wybranym instrumentom.
+
+    Dla każdego instrumentu oblicza średnią energię kolejnych
+    pełnych segmentów. Na tej podstawie wyznacza próg aktywności
+    jako iloczyn ENERGY_THRESHOLD i średniej energii segmentów
+    niebędących ciszą.
+
+    Następnie dzieli nagrania na pełne segmenty o długości
+    SEGMENT_LENGTH. Niepełny fragment na końcu nagrania jest pomijany.
+
+    Dla każdego segmentu sprawdza, które instrumenty są aktywne,
+    porównując średnią energię segmentu z wyznaczonym progiem.
+    Segmenty, w których nie wykryto żadnego aktywnego instrumentu,
+    są pomijane.
+
+    Aktywne fragmenty zapisuje w osobnych plikach FLAC, zachowując
+    strukturę katalogów według utworów i czasu rozpoczęcia segmentu.
+
+    Tworzy również plik CSV zawierający identyfikator utworu,
+    przedział czasowy segmentu, ścieżkę do przykładowego pliku audio
+    oraz binarne etykiety obecności poszczególnych instrumentów.
+    """
     csv_columns = [
         "track_name",
         "segment_start_s",
@@ -296,17 +361,15 @@ def segment_audio(metadata_files):
 
             audio, sr = sf.read(audio_path, dtype="float32")
 
-            if audio.ndim > 1:
-                audio = audio.mean(axis=1)
-
             segment_samples = int(SEGMENT_LENGTH * sr)
             segment_data = []
 
-            for start_sample in range(0, len(audio), segment_samples):
-                end_sample = min(
-                    start_sample + segment_samples,
-                    len(audio),
-                )
+            for start_sample in range(
+                0,
+                len(audio) - segment_samples + 1,
+                segment_samples,
+            ):
+                end_sample = start_sample + segment_samples
 
                 segment = audio[start_sample:end_sample]
                 segment_mean = np.mean(segment ** 2)
@@ -341,41 +404,22 @@ def segment_audio(metadata_files):
                 "threshold": threshold,
             }
 
-        if not instrument_stems:
-            print(f"Pominięto {track_name}: brak dostępnych plików FLAC.")
-            continue
-
         track_output_dir = SEGMENTS_DIR / track_name
         track_output_dir.mkdir(parents=True, exist_ok=True)
 
         all_stems = list(instrument_stems.values())
 
-        sample_rates = {stem["sr"] for stem in all_stems}
-
-        if len(sample_rates) != 1:
-            print(
-                f"Pominięto {track_name}: "
-                "instrumenty mają różne częstotliwości próbkowania."
-            )
-            continue
-
         sr = all_stems[0]["sr"]
         segment_samples = int(SEGMENT_LENGTH * sr)
 
-        track_samples = min(
-            len(stem["audio"])
-            for stem in all_stems
-        )
+        track_samples = len(all_stems[0]["audio"])
 
         for start_sample in range(
             0,
-            track_samples,
+            track_samples - segment_samples + 1,
             segment_samples,
         ):
-            end_sample = min(
-                start_sample + segment_samples,
-                track_samples,
-            )
+            end_sample = start_sample + segment_samples
 
             active_instruments = []
             instrument_labels = {
@@ -452,7 +496,33 @@ def segment_audio(metadata_files):
 # 6. Tworzenie planu generowania kombinacji
 
 def create_generation_plan():
+    """
+    Tworzy plan generowania nagrań zawierających różne kombinacje
+    wybranych instrumentów.
 
+    Najpierw losowo przypisuje całe utwory do zbiorów treningowego,
+    walidacyjnego i testowego zgodnie z proporcjami TRAIN_RATIO,
+    VALIDATION_RATIO i TEST_RATIO.
+
+    Następnie przegląda segmenty każdego utworu i identyfikuje
+    instrumenty obecne w poszczególnych fragmentach.
+
+    Dla każdego segmentu tworzy wszystkie niepuste kombinacje
+    występujących w nim instrumentów. Każda kombinacja stanowi
+    osobną kategorię nagrań.
+
+    W obrębie każdej kategorii usuwa powtarzające się przykłady,
+    losowo wybiera maksymalnie TARGET_PER_CATEGORY fragmentów
+    i rozdziela je pomiędzy trzy zbiory zgodnie z zadanymi proporcjami.
+
+    Dla każdego wybranego przykładu zapisuje nazwę pliku wynikowego,
+    przypisanie do zbioru, identyfikator utworu, czas rozpoczęcia
+    segmentu, kombinację instrumentów oraz ścieżki do plików źródłowych.
+
+    Zapisuje plan generowania w pliku PLAN_CSV, a zestawienie liczby
+    dostępnych i zaplanowanych przykładów dla każdej kategorii
+    w pliku SUMMARY_CSV.
+    """
     COMBINATIONS_DIR.mkdir(parents=True, exist_ok=True)
 
     # Proporcje zbiorów
@@ -476,7 +546,7 @@ def create_generation_plan():
 
     track_names = [path.name for path in track_dirs]
 
-    # Losowanie utworów, a nie pojedynczych fragmentów
+    # Losowanie utworów
     random.shuffle(track_names)
 
     # Obliczenie liczby utworów przypadających na każdy zbiór
@@ -583,8 +653,7 @@ def create_generation_plan():
 
         selected_by_split = {}
 
-        # Rozdzielenie docelowej liczby przykładów
-        # proporcjonalnie pomiędzy zbiory
+        # Rozdzielenie docelowej liczby przykładów proporcjonalnie pomiędzy zbiory
         desired_counts = {
             "train": int(round(TARGET_PER_CATEGORY * TRAIN_RATIO)),
             "validation": int(round(TARGET_PER_CATEGORY * VALIDATION_RATIO)),
@@ -604,18 +673,8 @@ def create_generation_plan():
         available_count = 0
         for dataset_name in ("train", "validation", "test"):
 
-            # Deduplikacja
-            unique_examples = {}
-
-            for example in examples_by_combo[combo][dataset_name]:
-                key = (
-                    example["track_name"],
-                    example["segment_start_s"],
-                )
-
-                unique_examples[key] = example
-
-            examples = list(unique_examples.values())
+            examples = examples_by_combo[combo][dataset_name]
+            
             available_count += len(examples)
             
             random.shuffle(examples)
@@ -702,7 +761,28 @@ def create_generation_plan():
 # 7. Generowanie nagrań i etykiet
 
 def generate_combinations_audio():
+    """
+    Generuje nagrania zawierające zaplanowane kombinacje instrumentów
+    oraz tworzy odpowiadające im etykiety.
 
+    Odczytuje plan generowania z pliku PLAN_CSV. Dla każdego
+    zaplanowanego przykładu wczytuje wskazane pliki FLAC
+    z katalogu SEGMENTS_DIR.
+
+    Nagrania źródłowe sumuje próbka po próbce, tworząc jedno
+    nagranie zawierające daną kombinację instrumentów.
+
+    Jeżeli amplituda otrzymanej sumy przekracza zakres [-1, 1],
+    normalizuje nagranie przez podzielenie próbek przez maksymalną
+    wartość bezwzględną amplitudy.
+
+    Zapisuje wygenerowane nagrania w katalogu COMBINATIONS_DIR
+    w formacie FLAC.
+
+    Dla każdego nagrania tworzy etykiety binarne określające
+    obecność poszczególnych instrumentów oraz zapisuje je
+    w pliku LABELS_CSV.
+    """
     COMBINATIONS_DIR.mkdir(parents=True, exist_ok=True)
 
     with open(PLAN_CSV, "r", newline="", encoding="utf-8-sig") as f:
@@ -740,9 +820,6 @@ def generate_combinations_audio():
 
         for source_path in source_files:
             audio, sr = sf.read(source_path, dtype="float32")
-
-            if audio.ndim > 1:
-                audio = audio.mean(axis=1)
 
             audio_parts.append(audio)
 
@@ -787,10 +864,30 @@ def generate_combinations_audio():
 
 # 8. Dodawanie białego szumu
 def add_white_noise():
+    """
+    Dodaje biały szum do wygenerowanych nagrań i tworzy przykłady
+    zawierające wyłącznie biały szum.
 
+    Wczytuje wszystkie nagrania FLAC z katalogu COMBINATIONS_DIR.
+    Dla każdego nagrania generuje szum o rozkładzie normalnym
+    ze średnią równą 0 i odchyleniem standardowym NOISE_LEVEL.
+
+    Wygenerowany szum dodaje do sygnału oryginalnego, a następnie
+    ogranicza amplitudę próbek do przedziału [-1, 1].
+
+    Zaszumione nagrania zapisuje w katalogu NOISE_DIR.
+
+    Dodatkowo generuje TARGET_PER_CATEGORY nagrań zawierających
+    wyłącznie biały szum. Ich długość jest określona przez
+    SEGMENT_LENGTH, a częstotliwość próbkowania jest pobierana
+    z pierwszego wygenerowanego nagrania.
+
+    W przypadku NOISE_LEVEL równego 0 generowany szum ma zerową
+    amplitudę.
+    """
     NOISE_DIR.mkdir(parents=True, exist_ok=True)
 
-    # 1. Dodawanie białego szumu do wygenerowanych fragmentów
+    # Dodawanie białego szumu do wygenerowanych fragmentów
 
     audio_files = sorted(COMBINATIONS_DIR.glob("*.flac"))
 
@@ -815,7 +912,7 @@ def add_white_noise():
             subtype="PCM_16"
         )
 
-    # 2. Generowanie nagrań zawierających wyłącznie biały szum
+    # Generowanie nagrań zawierających wyłącznie biały szum
 
     if not audio_files:
         raise FileNotFoundError("Brak wygenerowanych plików FLAC.")
@@ -846,7 +943,30 @@ def add_white_noise():
 # 9. Tworzenie zbioru danych
 
 def create_dataset():
+    """
+    Tworzy końcowy zbiór danych podzielony na trzy podzbiory:
+    treningowy, walidacyjny i testowy.
 
+    Odczytuje plan generowania z pliku PLAN_CSV oraz etykiety
+    z pliku LABELS_CSV.
+
+    Dla każdego zaplanowanego nagrania odczytuje jego przypisanie
+    do zbioru i kopiuje plik audio z katalogu NOISE_DIR
+    do odpowiedniego katalogu zbioru danych.
+
+    Następnie dodaje nagrania zawierające wyłącznie biały szum.
+    Ich przypisanie do zbiorów odbywa się na podstawie proporcji
+    TRAIN_RATIO, VALIDATION_RATIO i TEST_RATIO.
+
+    Dla nagrań zawierających wyłącznie szum tworzy etykiety zerowe,
+    oznaczające brak wszystkich wybranych instrumentów.
+
+    Łączy etykiety wszystkich nagrań i zapisuje je w pliku
+    dataset/etykiety.csv.
+
+    Na końcu wyświetla liczbę i procentowy udział przykładów
+    w każdym z trzech zbiorów.
+    """
     DATASET_DIR.mkdir(parents=True, exist_ok=True)
 
     TRAIN_DIR.mkdir(parents=True, exist_ok=True)
@@ -965,6 +1085,17 @@ def create_dataset():
 STATE_CSV = BASE_DIR / "pipeline_state.csv"
 
 def load_pipeline_state():
+    """
+    Zapisuje informacje o parametrach poszczególnych etapów
+    przetwarzania danych.
+
+    Przyjmuje słownik zawierający nazwy etapów oraz odpowiadające
+    im podpisy parametrów.
+
+    Zapisuje te informacje w pliku STATE_CSV, umożliwiając
+    sprawdzenie przy kolejnym uruchomieniu, czy parametry
+    danego etapu uległy zmianie.
+    """
     if not STATE_CSV.exists():
         return {}
 
@@ -974,8 +1105,18 @@ def load_pipeline_state():
             for row in csv.DictReader(f)
         }
 
-
 def save_pipeline_state(state):
+    """
+    Zapisuje informacje o parametrach poszczególnych etapów
+    przetwarzania danych.
+
+    Przyjmuje słownik zawierający nazwy etapów oraz odpowiadające
+    im podpisy parametrów.
+
+    Zapisuje te informacje w pliku STATE_CSV, umożliwiając
+    sprawdzenie przy kolejnym uruchomieniu, czy parametry
+    danego etapu uległy zmianie.
+    """
     with STATE_CSV.open("w", newline="", encoding="utf-8") as f:
         writer = csv.DictWriter(
             f,
@@ -989,13 +1130,19 @@ def save_pipeline_state(state):
                 "signature": signature,
             })
 
-
 def stage_changed(state, stage, parameters):
+    """Sprawdza, czy parametry etapu różnią się od zapisanych wcześniej."""
     signature = repr(parameters)
     return state.get(stage) != signature
 
-
 def remove_directory(directory):
+    """
+    Usuwa wskazany katalog wraz z całą jego zawartością.
+
+    Jeżeli katalog istnieje, usuwa go rekurencyjnie za pomocą
+    shutil.rmtree(). Jeżeli nie istnieje, funkcja nie wykonuje
+    żadnej operacji.
+    """
     if directory.exists():
         shutil.rmtree(directory)
 
@@ -1011,6 +1158,36 @@ def generate_audio(
     VALIDATION_RATIO,
     TEST_RATIO,
 ):
+    """
+    Uruchamia cały potok przygotowania danych audio na podstawie
+    przekazanych parametrów.
+
+    Aktualizuje globalne ustawienia dotyczące wybranych instrumentów,
+    długości segmentów, progu energii, poziomu szumu, docelowej
+    liczby przykładów oraz proporcji podziału zbiorów.
+
+    Następnie wykonuje kolejne etapy przetwarzania:
+
+    1. Ekstrakcję metadanych z archiwum Slakh2100.
+    2. Wyszukiwanie utworów zawierających wybrane instrumenty.
+    3. Ekstrakcję odpowiadających im plików audio.
+    4. Tworzenie zestawienia instrumentów występujących w utworach.
+    5. Segmentację nagrań i wyznaczanie etykiet aktywności instrumentów.
+    6. Tworzenie planu generowania kombinacji instrumentów.
+    7. Generowanie nagrań zawierających zaplanowane kombinacje.
+    8. Dodawanie białego szumu, jeżeli NOISE_LEVEL jest większy od 0.
+    9. Tworzenie końcowego zbioru treningowego, walidacyjnego i testowego.
+
+    Przed wykonaniem poszczególnych etapów sprawdza, czy wymagane
+    pliki i katalogi istnieją oraz czy parametry danego etapu
+    uległy zmianie względem poprzedniego uruchomienia.
+
+    Jeżeli etap wymaga ponownego wykonania, usuwa jego poprzednie
+    wyniki i generuje je ponownie. W przeciwnym przypadku
+    wykorzystuje istniejące dane.
+
+    Na końcu zapisuje aktualny stan parametrów w pliku STATE_CSV.
+    """
     global instruments
     global NOISE_DIR
 

@@ -29,4 +29,6 @@ data_preparation/dataset
 # Katalogi danych – wszystkie poziomy zagnieżdżenia
 data/slakh/**/
 spectrograms/**/
+
 *.pyc
+/sieci/resnet50/wyniki/*.pth

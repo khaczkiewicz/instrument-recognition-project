@@ -9,7 +9,6 @@ BASE_DIR = Path(__file__).resolve().parent
 CONFIGURATIONS_CSV = BASE_DIR.parent / "data" / "slakh" / "konfiguracje.csv"
 OUTPUT_BASE_DIR = CONFIGURATIONS_CSV.parent
 
-
 def main():
 
     configurations = pd.read_csv(CONFIGURATIONS_CSV, sep=";")
