@@ -29,3 +29,6 @@ dataset;model_name;epochs;patience;batch_size;learning_rate;dropout;weights_type
 1_1;resnet18;100;10;64;0.0001;0.3;default;
 1_1;resnet18;100;10;128;0.0001;0.3;default;
 1_1;resnet18;100;10;256;0.0001;0.3;default;
+1_3;resnet18;100;10;16;0.001;0.3;default;
+2_8;resnet18;100;10;16;0.001;0.1;custom;wyniki\31.pth
+3_13;resnet18;100;10;16;0.001;0.1;custom;wyniki\32.pth
