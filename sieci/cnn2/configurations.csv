@@ -4,6 +4,8 @@ dataset;model_name;epochs;patience;batch_size;learning_rate;dropout2;dropout3;we
 1_3;CNN2;100;10;16;0.01;0.1;0.1;default;
 1_3;CNN2;100;10;16;0.001;0.2;0.1;default;
 1_3;CNN2;100;10;16;0.001;0.3;0.1;default;
-1_3;CNN2;100;10;16;0.001;0.1;0.1;default;
 1_3;CNN2;100;10;16;0.001;0.1;0.2;default;
 1_3;CNN2;100;10;16;0.001;0.1;0.3;default;
+1_3;CNN2;100;10;16;0.001;0.2;0.3;default;
+2_8;CNN2;100;10;16;0.001;0.2;0.3;custom;wyniki\8.pth
+3_13;CNN2;100;10;16;0.001;0.2;0.3;custom;wyniki\9.pth
