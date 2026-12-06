@@ -31,3 +31,5 @@ dataset;model_name;epochs;patience;batch_size;learning_rate;weight_decay;dropout
 1_3;resnet18-variant;100;10;16;0.0001;0;0.3;default;;9;1;4;False
 2_8;resnet18-variant;100;10;16;0.0001;0;0.3;custom;wyniki\30.pth;9;1;4;False
 3_13;resnet18-variant;100;10;16;0.0001;0;0.3;custom;wyniki\31.pth;9;1;4;False
+2_8;resnet18-variant;100;10;16;0.001;0.0001;0.3;custom;wyniki\17.pth;9;1;4;True
+3_13;resnet18-variant;100;10;16;0.001;0.0001;0.3;custom;wyniki\33.pth;9;1;4;True
